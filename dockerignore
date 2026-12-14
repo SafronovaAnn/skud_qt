@@ -1,0 +1,7 @@
+build/
+.env
+.git/
+exports/*.sql
+exports/*.json
+*.o
+*.user

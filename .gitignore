@@ -1,0 +1,8 @@
+build/
+.env
+exports/*.sql
+exports/*.json
+.vscode/
+.idea/
+*.o
+*.user

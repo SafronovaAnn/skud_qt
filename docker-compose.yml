@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:14-alpine
+    container_name: skud_postgres
+    env_file:
+      - .env
+    environment:
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} && psql -U $${POSTGRES_USER} -d $${POSTGRES_DB} -tAc \"SELECT COUNT(*) FROM access_levels\" | grep -q 5"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: skud_gui
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      TZ: "Asia/Novosibirsk"
+      LANG: "ru_RU.UTF-8"
+      LC_ALL: "ru_RU.UTF-8"
+    ports:
+      - "6080:6080"
+    volumes:
+      - ./exports:/app/build/exports
+
+volumes:
+  pg_data:
