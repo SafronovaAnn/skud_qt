@@ -9,7 +9,7 @@
 using namespace std;
 
 const size_t SHA_ROUNDS = 64;
-const size_t SHA_WORDS  = 8;
+const size_t SHA_WORDS = 8;
 
 // Таблица констант для SHA-256
 static const uint32_t SHA_K[SHA_ROUNDS] = {
@@ -107,9 +107,7 @@ static void computeSha256(const uint8_t* data, size_t len, uint8_t outHash[HASH_
 string Security::generateSaltHex() {
     uint8_t salt[SALT_BYTES] = {0};
     random_device rd;
-    uint32_t timeSeed = static_cast<uint32_t>(
-        chrono::steady_clock::now().time_since_epoch().count()
-    );
+    uint32_t timeSeed = static_cast<uint32_t>(chrono::steady_clock::now().time_since_epoch().count());
     mt19937 gen(rd() ^ timeSeed);
     uniform_int_distribution<int> dist(0, 255);
 
@@ -185,8 +183,8 @@ bool Security::isValidDateISO(const string& dateStr) {
         }
     }
     int year = stoi(dateStr.substr(0, 4));
-    int mon  = stoi(dateStr.substr(5, 2));
-    int day  = stoi(dateStr.substr(8, 2));
+    int mon = stoi(dateStr.substr(5, 2));
+    int day = stoi(dateStr.substr(8, 2));
     if (year < 1990 || year > 2050 || mon < 1 || mon > 12) {
         return false;
     }

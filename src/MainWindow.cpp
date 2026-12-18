@@ -218,13 +218,13 @@ bool MainWindow::openCardDialog(EmployeeCard& card, bool isEditMode) {
     QSpinBox* lvlSpin = new QSpinBox(&dlg);
     lvlSpin->setRange(1, 5);
     lvlSpin->setValue(card.accessLevel >= 1 && card.accessLevel <= 5 ? card.accessLevel : 2);
-
+    
+    // Календарики дат
     QDateEdit* hireEdit = new QDateEdit(&dlg);
     hireEdit->setDisplayFormat("yyyy-MM-dd");
     hireEdit->setCalendarPopup(true);
     hireEdit->setDate(card.hireDate.empty() ? QDate::currentDate() : QDate::fromString(QString::fromStdString(card.hireDate), "yyyy-MM-dd"));
 
-    // Календарики дат
     QDateEdit* issueEdit = new QDateEdit(&dlg);
     issueEdit->setDisplayFormat("yyyy-MM-dd");
     issueEdit->setCalendarPopup(true);

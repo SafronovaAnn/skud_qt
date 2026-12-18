@@ -41,6 +41,8 @@ static string eventTextFromDb(const string& dbCode) {
     if (dbCode == "DENIED_EXPIRED") return "Отказ: срок действия пропуска неактивен";
     if (dbCode == "DENIED_LEVEL") return "Отказ: недостаточный уровень доступа";
     if (dbCode == "DENIED_TIME") return "Отказ: вне времени работы точки доступа";
+    if (dbCode == "DENIED_ANTIPASSBACK_IN") return "Отказ: повторный вход (сотрудник уже на объекте)";
+    if (dbCode == "DENIED_ANTIPASSBACK_OUT") return "Отказ: повторный выход (сотрудник вне объекта)";
     if (dbCode == "ALERT_CRC") return "Предупреждение: нарушена целостность карты";
     return dbCode;
 }
@@ -51,6 +53,9 @@ Database::Database(const string& connInfo) {
         lastError = PQerrorMessage(conn);
         PQfinish(conn);
         conn = nullptr;
+    } else {
+        PGresult* resMig = PQexec(conn, "ALTER TABLE passes ADD COLUMN IF NOT EXISTS owner_login VARCHAR(32) NOT NULL DEFAULT 'admin';");
+        if (resMig) PQclear(resMig);
     }
 }
 
@@ -343,6 +348,7 @@ bool Database::addEmployeeWithCard(const EmployeeCard& inputCard) {
     string empCode = PQgetvalue(empRes, 0, 0);
     PQclear(empRes);
 
+    // Расчет CRC32
     uint32_t crc = Security::calculateCardCRC32(card);
     string dbType = passTypeToDb(card.cardType);
     string lvlStr = to_string(card.accessLevel);
@@ -387,8 +393,7 @@ bool Database::updateCard(const string& oldCardNumber, const EmployeeCard& input
 
     const char* findParams[1] = { oldUpper.c_str() };
     PGresult* findRes = PQexecParams(conn,
-        "SELECT emp_code FROM passes WHERE pass_code = $1;",
-        1, 0, findParams, 0, 0, 0);
+        "SELECT emp_code FROM passes WHERE pass_code = $1;", 1, 0, findParams, 0, 0, 0);
     if (findRes == nullptr || PQresultStatus(findRes) != PGRES_TUPLES_OK || PQntuples(findRes) == 0) {
         if (findRes != nullptr) PQclear(findRes);
         lastError = "Пропуск не найден.";
@@ -418,7 +423,7 @@ bool Database::updateCard(const string& oldCardNumber, const EmployeeCard& input
     uint32_t crc = Security::calculateCardCRC32(updated);
     string dbType = passTypeToDb(updated.cardType);
     string lvlStr = to_string(updated.accessLevel);
-    string stStr  = to_string(updated.status);
+    string stStr = to_string(updated.status);
     string crcStr = to_string(crc);
 
     const char* cardParams[8] = {
@@ -553,13 +558,14 @@ string Database::registerPass(const string& cardNumber, const string& pointCode,
         return "";
     }
     int reqLevel = stoi(PQgetvalue(pRes, 0, 0));
-    string openTime  = PQgetvalue(pRes, 0, 1);
+    string openTime = PQgetvalue(pRes, 0, 1);
     string closeTime = PQgetvalue(pRes, 0, 2);
     PQclear(pRes);
 
     // Проверка всех условий
     string today = Security::currentDateISO();
     string nowTime = Security::currentTimeISO();
+    string dbDir = directionToDb(direction);
     string eventCode = "GRANTED";
 
     if (!Security::verifyCardCRC32(card)) {
@@ -572,9 +578,30 @@ string Database::registerPass(const string& cardNumber, const string& pointCode,
         eventCode = "DENIED_LEVEL";
     } else if (!Security::isTimeInInterval(nowTime, openTime, closeTime)) {
         eventCode = "DENIED_TIME";
+    } else {
+        // Запрет повторного прохода
+        const char* lastParams[1] = { upperCard.c_str() };
+        PGresult* lastRes = PQexecParams(conn,
+            "SELECT direction FROM pass_journal "
+            "WHERE pass_code = $1 AND event_code_str = 'GRANTED' "
+            "ORDER BY event_time DESC, event_code DESC LIMIT 1;",
+            1, 0, lastParams, 0, 0, 0);
+
+        if (lastRes != nullptr && PQresultStatus(lastRes) == PGRES_TUPLES_OK) {
+            if (PQntuples(lastRes) > 0) {
+                string lastDir = PQgetvalue(lastRes, 0, 0);
+                if (lastDir == "IN" && dbDir == "IN") {
+                    eventCode = "DENIED_ANTIPASSBACK_IN";
+                } else if (lastDir == "OUT" && dbDir == "OUT") {
+                    eventCode = "DENIED_ANTIPASSBACK_OUT";
+                }
+            } else if (dbDir == "OUT") {
+                eventCode = "DENIED_ANTIPASSBACK_OUT";
+            }
+        }
+        if (lastRes != nullptr) PQclear(lastRes);
     }
 
-    string dbDir = directionToDb(direction);
     const char* logParams[4] = {
         upperCard.c_str(), upperPoint.c_str(), dbDir.c_str(), eventCode.c_str()
     };

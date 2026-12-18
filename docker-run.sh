@@ -23,7 +23,7 @@ else
 fi
 
 echo После сборки откройте в браузере:
-echo   http://localhost:6080/vnc.html?autoconnect=true
+echo http://localhost:6080/vnc.html?autoconnect=true
 echo Пароль: %VNC_PASS%
 echo Вход в программу: admin / admin
 echo Для остановки нажмите Ctrl+C

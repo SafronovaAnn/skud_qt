@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y \
     novnc \
     python3-websockify \
     x11-xkb-utils \
+    openbox \
     && rm -rf /var/lib/apt/lists/*
 
 # Генерация русской локали
@@ -31,5 +32,5 @@ RUN mkdir -p build && cd build && cmake .. && cmake --build .
 
 WORKDIR /app/build
 
-# Запуск Xvfb, установка русской раскладки, запуск VNC, noVNC и самого приложения
-CMD ["sh", "-c", "Xvfb :99 -screen 0 1280x800x24 & sleep 2 && setxkbmap -display :99 ru & x11vnc -storepasswd \"${VNC_PASSWORD:-skud123}\" /tmp/vncpass && x11vnc -display :99 -forever -rfbauth /tmp/vncpass -shared -rfbport 5900 & websockify --web=/usr/share/novnc/ 6080 localhost:5900 & DISPLAY=:99 exec ./skud_qt"]
+# Запуск Xvfb, оконного менеджера, русской раскладки, VNC, noVNC и самого приложения
+CMD ["sh", "-c", "Xvfb :99 -screen 0 1280x800x24 & sleep 2 && DISPLAY=:99 openbox & setxkbmap -display :99 ru & x11vnc -storepasswd \"${VNC_PASSWORD:-skud123}\" /tmp/vncpass && x11vnc -display :99 -forever -rfbauth /tmp/vncpass -shared -rfbport 5900 & websockify --web=/usr/share/novnc/ 6080 localhost:5900 & sleep 1 && DISPLAY=:99 exec ./skud_qt"]

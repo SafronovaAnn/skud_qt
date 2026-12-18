@@ -50,7 +50,7 @@ LoginWindow::LoginWindow(Database& dbRef, QWidget* parent)
     regNameEdit = new QLineEdit(this);
     regDeptEdit = new QLineEdit("Отдел ИБ", this);
     regPosEdit = new QLineEdit("Администратор СКУД", this);
-    regLoginEdit = new QLineEdit("admin", this);
+    regLoginEdit = new QLineEdit(this);
     regPassEdit = new QLineEdit(this);
     regPassEdit->setEchoMode(QLineEdit::Password);
     regPassConfirmEdit = new QLineEdit(this);

@@ -35,8 +35,7 @@ CREATE TABLE IF NOT EXISTS passes (
     pass_code VARCHAR(16) PRIMARY KEY,
     emp_code INT NOT NULL REFERENCES employees(emp_code),
     owner_login VARCHAR(32) NOT NULL DEFAULT 'admin',
-    pass_type VARCHAR(20) NOT NULL DEFAULT 'RFID'
-        CHECK (pass_type IN ('RFID', 'MAGNETIC', 'BIOMETRIC')),
+    pass_type VARCHAR(20) NOT NULL DEFAULT 'RFID' CHECK (pass_type IN ('RFID', 'MAGNETIC', 'BIOMETRIC')),
     level_code INT NOT NULL REFERENCES access_levels(level_code),
     issue_date DATE NOT NULL,
     expiry_date DATE NOT NULL,
@@ -67,7 +66,9 @@ CREATE TABLE IF NOT EXISTS pass_journal (
         'DENIED_EXPIRED',
         'DENIED_LEVEL',
         'DENIED_TIME',
-        'ALERT_CRC'
+        'ALERT_CRC',
+        'DENIED_ANTIPASSBACK_IN',
+        'DENIED_ANTIPASSBACK_OUT'
     ))
 );
 
