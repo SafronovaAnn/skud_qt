@@ -64,5 +64,14 @@ struct PersonInside {
     std::string pointName;
 };
 
+// Запись учёта рабочего времени за смену
+struct WorkTimeRecord {
+    std::string cardNumber;
+    std::string fullName;
+    std::string department;
+    std::string firstIn;
+    std::string lastOut;
+    std::string durationStr;
+};
 
 #endif

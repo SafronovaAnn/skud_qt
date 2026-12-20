@@ -91,6 +91,8 @@ private:
     QLabel* statsLabel;
     QPushButton* backupBtn;
 
+    QTableWidget* workTimeTable;
+    
     void setupUi(); // Создание интерфейса
     bool openCardDialog(EmployeeCard& card, bool isEditMode); // Добавление/редактирование пропуска
     bool openPointDialog(AccessPoint& point, bool isEditMode); // Добавление/редактирование точки

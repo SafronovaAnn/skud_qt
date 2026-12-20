@@ -343,6 +343,19 @@ void MainWindow::setupUi() {
     statsLabel->setStyleSheet("font-size: 14px; padding: 12px;");
     statsLayout->addWidget(statsLabel);
 
+    QGroupBox* wtBox = new QGroupBox("Учёт рабочего времени сотрудников (за текущую смену)", this);
+    QVBoxLayout* wtLayout = new QVBoxLayout(wtBox);
+    workTimeTable = new QTableWidget(this);
+    workTimeTable->setColumnCount(6);
+    workTimeTable->setHorizontalHeaderLabels({"Пропуск", "ФИО сотрудника", "Отдел", "Первый вход", "Последний выход", "Отработано"});
+    workTimeTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    workTimeTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    workTimeTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    workTimeTable->verticalHeader()->setVisible(false);
+    wtLayout->addWidget(workTimeTable);
+    statsLayout->addWidget(wtBox, 1);
+
+
     QHBoxLayout* exportBar = new QHBoxLayout();
     QPushButton* refreshStatsBtn = new QPushButton("Обновить статистику", this);
     QPushButton* jsonBtn = new QPushButton("Сохранить статистику в JSON", this);
@@ -613,12 +626,15 @@ void MainWindow::handleToggleBlockCard() {
 
     int nextStatus = (card.status == 1) ? 0 : 1;
     if (db.setCardStatus(cardNum, nextStatus)) {
+        db.logSecurityAudit("AUDIT_BLOCK", cardNum);
         refreshCardsTable();
+        refreshEventsAndPoints();
         refreshStatistics();
     } else {
         QMessageBox::critical(this, "Ошибка", QString::fromStdString(db.getLastError()));
     }
 }
+
 
 void MainWindow::handleDeleteCard() {
     int row = cardsTable->currentRow();
@@ -909,7 +925,9 @@ void MainWindow::handleApplyDeptAccess() {
     int newLvl = deptLevelSpin->value();
 
     if (db.updateDepartmentAccess(dept, newLvl, 1)) {
+        db.logSecurityAudit("AUDIT_DEPT", dept);
         refreshCardsTable();
+        refreshEventsAndPoints();
         refreshStatistics();
         QMessageBox::information(this, "Групповой доступ обновлён",
             QString("Для всех сотрудников отдела «%1» установлен уровень доступа %2.")
@@ -927,7 +945,9 @@ void MainWindow::handleBlockDeptAccess() {
 
     std::string dept = deptSelectCombo->currentText().toStdString();
     if (db.updateDepartmentAccess(dept, -1, 0)) {
+        db.logSecurityAudit("AUDIT_DEPT_BLK", dept);
         refreshCardsTable();
+        refreshEventsAndPoints();
         refreshStatistics();
         QMessageBox::warning(this, "Отдел заблокирован",
             QString("Все пропуска сотрудников отдела «%1» заблокированы.")
@@ -939,6 +959,7 @@ void MainWindow::handleBlockDeptAccess() {
 
 void MainWindow::handleEmergencyEvac() {
     if (db.setEmergencyMode(1)) {
+        db.logSecurityAudit("AUDIT_EMERG", "EVAC");
         emergencyBannerLabel->setText("Внимание! Включён режим эвакуации — все точки доступа открыты!");
         emergencyBannerLabel->setStyleSheet("background-color: #f59e0b; color: #000000; font-weight: bold; font-size: 14px; padding: 8px; border-radius: 4px;");
         emergencyBannerLabel->setVisible(true);
@@ -949,6 +970,7 @@ void MainWindow::handleEmergencyEvac() {
 
 void MainWindow::handleEmergencyLockdown() {
     if (db.setEmergencyMode(2)) {
+        db.logSecurityAudit("AUDIT_EMERG", "LOCKDOWN");
         emergencyBannerLabel->setText("Внимание! Включён режим локдауна — доступ разрешён только службе безопасности (уровень 5)!");
         emergencyBannerLabel->setStyleSheet("background-color: #dc2626; color: #ffffff; font-weight: bold; font-size: 14px; padding: 8px; border-radius: 4px;");
         emergencyBannerLabel->setVisible(true);
@@ -980,6 +1002,19 @@ void MainWindow::refreshStatistics() {
         .arg(st.byLevel[0]).arg(st.byLevel[1]).arg(st.byLevel[2]).arg(st.byLevel[3]).arg(st.byLevel[4])
         .arg(st.totalPassGranted).arg(st.totalPassDenied);
     statsLabel->setText(text);
+
+    if (workTimeTable) {
+    std::vector<WorkTimeRecord> wt = db.getWorkTimeSummary();
+    workTimeTable->setRowCount(static_cast<int>(wt.size()));
+    for (int i = 0; i < static_cast<int>(wt.size()); ++i) {
+        workTimeTable->setItem(i, 0, new QTableWidgetItem(QString::fromStdString(wt[i].cardNumber)));
+        workTimeTable->setItem(i, 1, new QTableWidgetItem(QString::fromStdString(wt[i].fullName)));
+        workTimeTable->setItem(i, 2, new QTableWidgetItem(QString::fromStdString(wt[i].department)));
+        workTimeTable->setItem(i, 3, new QTableWidgetItem(QString::fromStdString(wt[i].firstIn)));
+        workTimeTable->setItem(i, 4, new QTableWidgetItem(QString::fromStdString(wt[i].lastOut)));
+        workTimeTable->setItem(i, 5, new QTableWidgetItem(QString::fromStdString(wt[i].durationStr)));
+    }
+    }
 }
 
 void MainWindow::handleExportJson() {
@@ -995,6 +1030,8 @@ void MainWindow::handleCreateBackup() {
     bool ok = BackupManager::createSqlBackup(db, "exports/backup_skud.sql");
     QApplication::restoreOverrideCursor();
     if (ok) {
+        db.logSecurityAudit("AUDIT_BACKUP", "SQL");
+        refreshEventsAndPoints();
         QMessageBox::information(this, "Резервная копия", "Копия БД сохранена в exports/backup_skud.sql");
     } else {
         QMessageBox::critical(this, "Ошибка", "Ошибка при создании резервной копии через pg_dump.");

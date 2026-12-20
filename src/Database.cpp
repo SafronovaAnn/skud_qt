@@ -605,7 +605,7 @@ string Database::registerPass(const string& cardNumber, const string& pointCode,
         eventCode = "DENIED_EXPIRED";
     } else if (card.accessLevel < reqLevel) {
         eventCode = "DENIED_LEVEL";
-    } else if (!Security::isTimeInInterval(nowTime, openTime, closeTime)) {
+    } else if (dbDir == "IN" && !Security::isTimeInInterval(nowTime, openTime, closeTime)) {
         eventCode = "DENIED_TIME";
     } else {
         // Запрет повторного прохода
@@ -680,8 +680,16 @@ vector<PassEvent> Database::getRecentPassEvents() {
         ev.fullName = PQgetvalue(res, i, 2);
         ev.pointCode = PQgetvalue(res, i, 3);
         ev.pointName = PQgetvalue(res, i, 4);
-        ev.direction = directionFromDb(PQgetvalue(res, i, 5));
-        ev.statusText = eventTextFromDb(PQgetvalue(res, i, 6));
+
+        string rawDir = PQgetvalue(res, i, 5);
+        string rawCode = PQgetvalue(res, i, 6);
+        if (rawDir == "AUDIT") {
+            ev.direction = "Аудит";
+            ev.statusText = "Аудит ИБ: " + rawCode;
+        } else {
+            ev.direction = directionFromDb(rawDir);
+            ev.statusText = eventTextFromDb(rawCode);
+        }
         events.push_back(ev);
     }
     PQclear(res);
@@ -911,4 +919,58 @@ vector<PersonInside> Database::getEmployeesInside() {
     }
     if (res != nullptr) PQclear(res);
     return list;
+}
+
+// Учёт рабочего времени
+vector<WorkTimeRecord> Database::getWorkTimeSummary() {
+    vector<WorkTimeRecord> list;
+    if (!isConnected()) return list;
+
+    const char* params[1] = { currentUser.c_str() };
+    PGresult* res = PQexecParams(conn,
+        "SELECT p.pass_code, e.full_name, d.name, "
+        "TO_CHAR(MIN(j.event_time) FILTER (WHERE j.direction = 'IN' AND j.event_code_str = 'GRANTED'), 'HH24:MI:SS') AS first_in, "
+        "COALESCE(TO_CHAR(MAX(j.event_time) FILTER (WHERE j.direction = 'OUT' AND j.event_code_str = 'GRANTED'), 'HH24:MI:SS'), 'На объекте') AS last_out, "
+        "TO_CHAR(COALESCE(MAX(j.event_time) FILTER (WHERE j.direction = 'OUT' AND j.event_code_str = 'GRANTED'), CURRENT_TIMESTAMP) - "
+        "MIN(j.event_time) FILTER (WHERE j.direction = 'IN' AND j.event_code_str = 'GRANTED'), 'HH24\" ч \"MI\" мин\"') AS dur "
+        "FROM pass_journal j "
+        "JOIN passes p ON j.pass_code = p.pass_code "
+        "JOIN employees e ON p.emp_code = e.emp_code "
+        "JOIN departments d ON e.dept_num = d.dept_num "
+        "WHERE j.event_time::date = CURRENT_DATE AND j.event_code_str = 'GRANTED' AND p.owner_login = $1 "
+        "GROUP BY p.pass_code, e.full_name, d.name "
+        "HAVING MIN(j.event_time) FILTER (WHERE j.direction = 'IN') IS NOT NULL "
+        "ORDER BY first_in ASC;",
+        1, 0, params, 0, 0, 0);
+
+    if (res != nullptr && PQresultStatus(res) == PGRES_TUPLES_OK) {
+        int rows = PQntuples(res);
+        for (int i = 0; i < rows; ++i) {
+            WorkTimeRecord r;
+            r.cardNumber = PQgetvalue(res, i, 0);
+            r.fullName = PQgetvalue(res, i, 1);
+            r.department = PQgetvalue(res, i, 2);
+            r.firstIn = PQgetvalue(res, i, 3);
+            r.lastOut = PQgetvalue(res, i, 4);
+            r.durationStr = PQgetvalue(res, i, 5);
+            list.push_back(r);
+        }
+    }
+    if (res != nullptr) PQclear(res);
+    return list;
+}
+
+// Фиксация административных действий ИБ
+void Database::logSecurityAudit(const string& actionCode, const string& details) {
+    if (!isConnected()) return;
+    string msg = actionCode + " [" + currentUser + "]: " + details;
+    if (msg.size() > 29) msg = msg.substr(0, 29);
+
+    const char* params[2] = { msg.c_str(), currentUser.c_str() };
+    PGresult* res = PQexecParams(conn,
+        "INSERT INTO pass_journal(pass_code, point_code, direction, event_code_str) "
+        "SELECT p.pass_code, (SELECT point_code FROM access_points LIMIT 1), 'AUDIT', $1 "
+        "FROM passes p WHERE p.owner_login = $2 LIMIT 1;",
+        2, 0, params, 0, 0, 0);
+    if (res) PQclear(res);
 }

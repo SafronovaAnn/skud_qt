@@ -45,6 +45,9 @@ public:
     std::vector<PersonInside> getEmployeesInside();
 
     SkudStats getStatistics();
+    std::vector<WorkTimeRecord> getWorkTimeSummary();
+    void logSecurityAudit(const std::string& actionCode, const std::string& details);
+
 
 private:
     PGconn* conn;
