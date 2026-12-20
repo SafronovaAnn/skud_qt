@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS auth_credentials (
     emp_code INT UNIQUE NOT NULL REFERENCES employees(emp_code),
     login VARCHAR(32) UNIQUE NOT NULL,
     salt VARCHAR(32) NOT NULL,
-    password_hash VARCHAR(128) NOT NULL
+    password_hash VARCHAR(128) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'operator'))
 );
 
 -- Справочник уровней доступа
@@ -40,7 +41,8 @@ CREATE TABLE IF NOT EXISTS passes (
     issue_date DATE NOT NULL,
     expiry_date DATE NOT NULL,
     status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1)),
-    checksum BIGINT NOT NULL
+    checksum BIGINT NOT NULL,
+    photo_path VARCHAR(255) NOT NULL DEFAULT ''
 );
 
 -- Справочник точек доступа
@@ -50,7 +52,8 @@ CREATE TABLE IF NOT EXISTS access_points (
     zone VARCHAR(60) NOT NULL,
     required_level INT NOT NULL REFERENCES access_levels(level_code),
     open_time TIME NOT NULL DEFAULT '00:00:00',
-    close_time TIME NOT NULL DEFAULT '23:59:59'
+    close_time TIME NOT NULL DEFAULT '23:59:59',
+    normal_level INT NOT NULL DEFAULT 1 CHECK (normal_level BETWEEN 1 AND 5)
 );
 
 -- Журнал проходов

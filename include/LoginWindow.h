@@ -3,6 +3,7 @@
 
 #include "Database.h"
 #include <QDialog>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QStackedWidget>
 
@@ -16,12 +17,17 @@ public:
         return lastLogin;
     }
 
+    QString getLoggedInUserRole() const {
+        return lastRole;
+    }
+
 private slots:
     void handleLogin();
     void handleRegister();
 
 private:
     QString lastLogin;
+    QString lastRole = "admin";
     Database& db;
     QStackedWidget* stack; // Переключатель страниц
 
@@ -33,6 +39,7 @@ private:
     QLineEdit* regNameEdit;
     QLineEdit* regDeptEdit;
     QLineEdit* regPosEdit;
+    QComboBox* regRoleCombo;
     QLineEdit* regLoginEdit;
     QLineEdit* regPassEdit;
     QLineEdit* regPassConfirmEdit;

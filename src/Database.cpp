@@ -56,6 +56,15 @@ Database::Database(const string& connInfo) {
     } else {
         PGresult* resMig = PQexec(conn, "ALTER TABLE passes ADD COLUMN IF NOT EXISTS owner_login VARCHAR(32) NOT NULL DEFAULT 'admin';");
         if (resMig) PQclear(resMig);
+        PGresult* resMig2 = PQexec(conn, "ALTER TABLE auth_credentials ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'admin';");
+        if (resMig2) PQclear(resMig2);
+        PGresult* resMig3 = PQexec(conn, "ALTER TABLE access_points ADD COLUMN IF NOT EXISTS normal_level INT NOT NULL DEFAULT 1;");
+        if (resMig3) PQclear(resMig3);
+        PGresult* resMig4 = PQexec(conn, "UPDATE access_points SET normal_level = required_level WHERE normal_level = 1 AND required_level > 1;");
+        if (resMig4) PQclear(resMig4);
+        PGresult* resMig5 = PQexec(conn, "ALTER TABLE passes ADD COLUMN IF NOT EXISTS photo_path VARCHAR(255) NOT NULL DEFAULT '';");
+        if (resMig5) PQclear(resMig5);
+
     }
 }
 
@@ -130,12 +139,12 @@ void Database::ensureDefaultAdmin() {
         return;
     }
     if (!hasAnyAdmin()) {
-        registerAdmin("Системный администратор", "Отдел ИБ", "Администратор СКУД", "admin", "admin");
+        registerAdmin("Системный администратор", "Отдел ИБ", "Администратор СКУД", "admin", "admin", "admin");
     }
 }
 
 bool Database::registerAdmin(const string& fullName, const string& department,
-                             const string& position, const string& login, const string& password) {
+                             const string& position, const string& login, const string& password, const string& role) {
     lastError.clear();
     if (!isConnected()) {
         lastError = "Нет подключения к базе данных.";
@@ -147,6 +156,7 @@ bool Database::registerAdmin(const string& fullName, const string& department,
 
     string today = Security::currentDateISO();
     string deptStr = to_string(deptNum);
+    string safeRole = (role == "operator") ? "operator" : "admin";
 
     PQclear(PQexec(conn, "BEGIN;"));
 
@@ -168,11 +178,11 @@ bool Database::registerAdmin(const string& fullName, const string& department,
     string salt = Security::generateSaltHex();
     string hash = Security::hashPasswordHex(salt, password);
 
-    const char* authParams[4] = { empCode.c_str(), login.c_str(), salt.c_str(), hash.c_str() };
+     const char* authParams[5] = { empCode.c_str(), login.c_str(), salt.c_str(), hash.c_str(), safeRole.c_str() };
     PGresult* authRes = PQexecParams(conn,
-        "INSERT INTO auth_credentials(emp_code, login, salt, password_hash) "
-        "VALUES($1::int, $2, $3, $4);",
-        4, 0, authParams, 0, 0, 0);
+        "INSERT INTO auth_credentials(emp_code, login, salt, password_hash, role) "
+        "VALUES($1::int, $2, $3, $4, $5);",
+        5, 0, authParams, 0, 0, 0);
 
     if (authRes == nullptr || PQresultStatus(authRes) != PGRES_COMMAND_OK) {
         lastError = string("Ошибка записи учётных данных: ") + PQerrorMessage(conn);
@@ -183,6 +193,21 @@ bool Database::registerAdmin(const string& fullName, const string& department,
     PQclear(authRes);
     PQclear(PQexec(conn, "COMMIT;"));
     return true;
+}
+
+string Database::getUserRole(const string& login) {
+    if (!isConnected()) return "admin";
+    const char* params[1] = { login.c_str() };
+    PGresult* res = PQexecParams(conn,
+        "SELECT role FROM auth_credentials WHERE login = $1;",
+        1, 0, params, 0, 0, 0);
+    if (res == nullptr || PQresultStatus(res) != PGRES_TUPLES_OK || PQntuples(res) == 0) {
+        if (res != nullptr) PQclear(res);
+        return "admin";
+    }
+    string role = PQgetvalue(res, 0, 0);
+    PQclear(res);
+    return role;
 }
 
 bool Database::checkLogin(const string& login, const string& password) {
@@ -223,7 +248,7 @@ vector<EmployeeCard> Database::getAllCards(const string& searchFilter) {
     string sql =
         "SELECT p.pass_code, e.full_name, d.name, e.position, e.hire_date, "
         "p.pass_type, p.level_code, a.description, p.issue_date, p.expiry_date, "
-        "p.status, p.checksum "
+        "p.status, p.checksum, p.photo_path "
         "FROM passes p "
         "JOIN employees e ON p.emp_code = e.emp_code "
         "JOIN departments d ON e.dept_num = d.dept_num "
@@ -266,6 +291,7 @@ vector<EmployeeCard> Database::getAllCards(const string& searchFilter) {
         c.expiryDate = PQgetvalue(res, i, 9);
         c.status = stoi(PQgetvalue(res, i, 10));
         c.checksum = static_cast<uint32_t>(stoul(PQgetvalue(res, i, 11)));
+        c.photoPath = PQgetvalue(res, i, 12);
         list.push_back(c);
     }
     PQclear(res);
@@ -284,7 +310,7 @@ EmployeeCard Database::getCardByNumber(const string& cardNumber) {
     PGresult* res = PQexecParams(conn,
         "SELECT p.pass_code, e.full_name, d.name, e.position, e.hire_date, "
         "p.pass_type, p.level_code, a.description, p.issue_date, p.expiry_date, "
-        "p.status, p.checksum "
+        "p.status, p.checksum, p.photo_path "
         "FROM passes p "
         "JOIN employees e ON p.emp_code = e.emp_code "
         "JOIN departments d ON e.dept_num = d.dept_num "
@@ -310,6 +336,7 @@ EmployeeCard Database::getCardByNumber(const string& cardNumber) {
     c.expiryDate = PQgetvalue(res, 0, 9);
     c.status = stoi(PQgetvalue(res, 0, 10));
     c.checksum = static_cast<uint32_t>(stoul(PQgetvalue(res, 0, 11)));
+    c.photoPath = PQgetvalue(res, 0, 12);
     PQclear(res);
     return c;
 }
@@ -355,16 +382,17 @@ bool Database::addEmployeeWithCard(const EmployeeCard& inputCard) {
     string stStr = to_string(card.status);
     string crcStr = to_string(crc);
 
-    const char* cardParams[9] = {
+    const char* cardParams[10] = {
         card.cardNumber.c_str(), empCode.c_str(), currentUser.c_str(), dbType.c_str(),
         lvlStr.c_str(), card.issueDate.c_str(), card.expiryDate.c_str(),
-        stStr.c_str(), crcStr.c_str()
+        stStr.c_str(), crcStr.c_str(), card.photoPath.c_str()
     };
     PGresult* cardRes = PQexecParams(conn,
         "INSERT INTO passes(pass_code, emp_code, owner_login, pass_type, level_code, "
-        "issue_date, expiry_date, status, checksum) "
-        "VALUES($1, $2::int, $3, $4, $5::int, $6::date, $7::date, $8::smallint, $9::bigint);",
-        9, 0, cardParams, 0, 0, 0);
+        "issue_date, expiry_date, status, checksum, photo_path) "
+        "VALUES($1, $2::int, $3, $4, $5::int, $6::date, $7::date, $8::smallint, $9::bigint, $10);",
+        10, 0, cardParams, 0, 0, 0);
+
 
     if (cardRes == nullptr || PQresultStatus(cardRes) != PGRES_COMMAND_OK) {
         lastError = string("Ошибка добавления пропуска: ") + PQerrorMessage(conn);
@@ -426,15 +454,16 @@ bool Database::updateCard(const string& oldCardNumber, const EmployeeCard& input
     string stStr = to_string(updated.status);
     string crcStr = to_string(crc);
 
-    const char* cardParams[8] = {
+    const char* cardParams[9] = {
         updated.cardNumber.c_str(), dbType.c_str(), lvlStr.c_str(),
         updated.issueDate.c_str(), updated.expiryDate.c_str(), stStr.c_str(),
-        crcStr.c_str(), oldUpper.c_str()
+        crcStr.c_str(), updated.photoPath.c_str(), oldUpper.c_str()
     };
     PGresult* updCard = PQexecParams(conn,
         "UPDATE passes SET pass_code=$1, pass_type=$2, level_code=$3::int, "
-        "issue_date=$4::date, expiry_date=$5::date, status=$6::smallint, checksum=$7::bigint WHERE pass_code=$8;",
-        8, 0, cardParams, 0, 0, 0);
+        "issue_date=$4::date, expiry_date=$5::date, status=$6::smallint, checksum=$7::bigint, photo_path=$8 WHERE pass_code=$9;",
+        9, 0, cardParams, 0, 0, 0);
+
     if (updCard == nullptr || PQresultStatus(updCard) != PGRES_COMMAND_OK) {
         lastError = PQerrorMessage(conn);
         if (updCard != nullptr) PQclear(updCard);
@@ -703,4 +732,183 @@ SkudStats Database::getStatistics() {
     }
     PQclear(res);
     return stats;
+}
+
+bool Database::addAccessPoint(const AccessPoint& point) {
+    lastError.clear();
+    if (!isConnected()) {
+        lastError = "Нет подключения к базе данных.";
+        return false;
+    }
+    string upperCode = toUpperAscii(point.code);
+    string lvlStr = to_string(point.requiredLevel);
+    const char* params[6] = {
+        upperCode.c_str(), point.name.c_str(), point.zone.c_str(),
+        lvlStr.c_str(), point.openTime.c_str(), point.closeTime.c_str()
+    };
+    PGresult* res = PQexecParams(conn,
+        "INSERT INTO access_points(point_code, name, zone, required_level, normal_level, open_time, close_time) "
+        "VALUES($1, $2, $3, $4::int, $4::int, $5::time, $6::time);",
+        6, 0, params, 0, 0, 0);
+    if (res == nullptr || PQresultStatus(res) != PGRES_COMMAND_OK) {
+        lastError = string("Ошибка добавления точки доступа: ") + PQerrorMessage(conn);
+        if (res != nullptr) PQclear(res);
+        return false;
+    }
+    PQclear(res);
+    return true;
+}
+
+bool Database::updateAccessPoint(const string& oldCode, const AccessPoint& point) {
+    lastError.clear();
+    if (!isConnected()) {
+        lastError = "Нет подключения к базе данных.";
+        return false;
+    }
+    string oldUpper = toUpperAscii(oldCode);
+    string newUpper = toUpperAscii(point.code);
+    string lvlStr = to_string(point.requiredLevel);
+    const char* params[7] = {
+        newUpper.c_str(), point.name.c_str(), point.zone.c_str(),
+        lvlStr.c_str(), point.openTime.c_str(), point.closeTime.c_str(), oldUpper.c_str()
+    };
+    PGresult* res = PQexecParams(conn,
+        "UPDATE access_points SET point_code=$1, name=$2, zone=$3, required_level=$4::int, normal_level=$4::int, "
+        "open_time=$5::time, close_time=$6::time WHERE point_code=$7;",
+        7, 0, params, 0, 0, 0);
+    if (res == nullptr || PQresultStatus(res) != PGRES_COMMAND_OK) {
+        lastError = string("Ошибка обновления точки доступа: ") + PQerrorMessage(conn);
+        if (res != nullptr) PQclear(res);
+        return false;
+    }
+    PQclear(res);
+    return true;
+}
+
+bool Database::deleteAccessPoint(const string& pointCode) {
+    lastError.clear();
+    if (!isConnected()) {
+        lastError = "Нет подключения к базе данных.";
+        return false;
+    }
+    string upperCode = toUpperAscii(pointCode);
+    const char* params[1] = { upperCode.c_str() };
+    PGresult* res = PQexecParams(conn,
+        "DELETE FROM access_points WHERE point_code = $1;",
+        1, 0, params, 0, 0, 0);
+    if (res == nullptr || PQresultStatus(res) != PGRES_COMMAND_OK) {
+        lastError = "Невозможно удалить точку доступа (возможно, по ней уже есть записи в журнале проходов).";
+        if (res != nullptr) PQclear(res);
+        return false;
+    }
+    PQclear(res);
+    return true;
+}
+
+bool Database::setEmergencyMode(int mode) {
+    lastError.clear();
+    if (!isConnected()) {
+        lastError = "Нет подключения к базе данных.";
+        return false;
+    }
+    const char* sql = "UPDATE access_points SET required_level = normal_level;";
+    if (mode == 1) {
+        sql = "UPDATE access_points SET required_level = 1;"; // Эвакуация
+    } else if (mode == 2) {
+        sql = "UPDATE access_points SET required_level = 5;"; // Локдаун
+    }
+    PGresult* res = PQexec(conn, sql);
+    if (res == nullptr || PQresultStatus(res) != PGRES_COMMAND_OK) {
+        lastError = PQerrorMessage(conn);
+        if (res != nullptr) PQclear(res);
+        return false;
+    }
+    PQclear(res);
+    return true;
+}
+
+vector<string> Database::getAllDepartments() {
+    vector<string> depts;
+    if (!isConnected()) return depts;
+    const char* params[1] = { currentUser.c_str() };
+    PGresult* res = PQexecParams(conn,
+        "SELECT DISTINCT d.name FROM departments d "
+        "JOIN employees e ON e.dept_num = d.dept_num "
+        "JOIN passes p ON p.emp_code = e.emp_code "
+        "WHERE e.is_deleted = FALSE AND p.owner_login = $1 ORDER BY d.name;",
+        1, 0, params, 0, 0, 0);
+    if (res != nullptr && PQresultStatus(res) == PGRES_TUPLES_OK) {
+        int rows = PQntuples(res);
+        for (int i = 0; i < rows; ++i) {
+            depts.push_back(PQgetvalue(res, i, 0));
+        }
+    }
+    if (res != nullptr) PQclear(res);
+    return depts;
+}
+
+bool Database::updateDepartmentAccess(const string& deptName, int newLevel, int newStatus) {
+    lastError.clear();
+    if (!isConnected()) {
+        lastError = "Нет подключения к базе данных.";
+        return false;
+    }
+    vector<EmployeeCard> all = getAllCards();
+    int updatedCount = 0;
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i].department == deptName) {
+            EmployeeCard c = all[i];
+            if (newLevel >= 1 && newLevel <= 5) {
+                c.accessLevel = newLevel;
+            }
+            if (newStatus == 0 || newStatus == 1) {
+                c.status = newStatus;
+            }
+            if (!updateCard(c.cardNumber, c)) {
+                return false;
+            }
+            updatedCount++;
+        }
+    }
+    if (updatedCount == 0) {
+        lastError = "В выбранном отделе нет активных пропусков.";
+        return false;
+    }
+    return true;
+}
+
+vector<PersonInside> Database::getEmployeesInside() {
+    vector<PersonInside> list;
+    if (!isConnected()) return list;
+
+    const char* sql =
+        "SELECT DISTINCT ON (p.pass_code) p.pass_code, e.full_name, d.name, "
+        "TO_CHAR(j.event_time, 'HH24:MI:SS'), a.name, j.direction "
+        "FROM pass_journal j "
+        "JOIN passes p ON j.pass_code = p.pass_code "
+        "JOIN employees e ON p.emp_code = e.emp_code "
+        "JOIN departments d ON e.dept_num = d.dept_num "
+        "JOIN access_points a ON j.point_code = a.point_code "
+        "WHERE j.event_code_str = 'GRANTED' AND e.is_deleted = FALSE AND p.owner_login = $1 "
+        "ORDER BY p.pass_code, j.event_time DESC, j.event_code DESC;";
+
+    const char* params[1] = { currentUser.c_str() };
+    PGresult* res = PQexecParams(conn, sql, 1, 0, params, 0, 0, 0);
+    if (res != nullptr && PQresultStatus(res) == PGRES_TUPLES_OK) {
+        int rows = PQntuples(res);
+        for (int i = 0; i < rows; ++i) {
+            string lastDir = PQgetvalue(res, i, 5);
+            if (lastDir == "IN") {
+                PersonInside pi;
+                pi.cardNumber = PQgetvalue(res, i, 0);
+                pi.fullName = PQgetvalue(res, i, 1);
+                pi.department = PQgetvalue(res, i, 2);
+                pi.entryTime = PQgetvalue(res, i, 3);
+                pi.pointName = PQgetvalue(res, i, 4);
+                list.push_back(pi);
+            }
+        }
+    }
+    if (res != nullptr) PQclear(res);
+    return list;
 }

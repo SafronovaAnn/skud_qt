@@ -20,8 +20,9 @@ public:
     void ensureDefaultAdmin();
     void setCurrentUser(const std::string& login);
     bool registerAdmin(const std::string& fullName, const std::string& department,
-                       const std::string& position, const std::string& login, const std::string& password);
+                       const std::string& position, const std::string& login, const std::string& password, const std::string& role = "admin");
     bool checkLogin(const std::string& login, const std::string& password);
+    std::string getUserRole(const std::string& login);
 
     std::vector<EmployeeCard> getAllCards(const std::string& searchFilter = "");
     EmployeeCard getCardByNumber(const std::string& cardNumber);
@@ -31,8 +32,17 @@ public:
     bool deleteEmployeeByCard(const std::string& cardNumber);
 
     std::vector<AccessPoint> getAccessPoints();
+    bool addAccessPoint(const AccessPoint& point);
+    bool updateAccessPoint(const std::string& oldCode, const AccessPoint& point);
+    bool deleteAccessPoint(const std::string& pointCode);
+    bool setEmergencyMode(int mode);
+
+    std::vector<std::string> getAllDepartments();
+    bool updateDepartmentAccess(const std::string& deptName, int newLevel, int newStatus);
+
     std::string registerPass(const std::string& cardNumber, const std::string& pointCode, const std::string& direction);
     std::vector<PassEvent> getRecentPassEvents();
+    std::vector<PersonInside> getEmployeesInside();
 
     SkudStats getStatistics();
 

@@ -21,6 +21,7 @@ struct EmployeeCard {
     std::string expiryDate;
     int status = 1;
     std::uint32_t checksum = 0;
+    std::string photoPath;
 };
 
 // Событие
@@ -42,6 +43,7 @@ struct AccessPoint {
     int requiredLevel = 1;
     std::string openTime;
     std::string closeTime;
+    int normalLevel = 1;
 };
 
 // Общая статистика
@@ -52,5 +54,15 @@ struct SkudStats {
     int totalPassGranted = 0;
     int totalPassDenied = 0;
 };
+
+// Сейчас в здании
+struct PersonInside {
+    std::string cardNumber;
+    std::string fullName;
+    std::string department;
+    std::string entryTime;
+    std::string pointName;
+};
+
 
 #endif

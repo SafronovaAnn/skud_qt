@@ -5,4 +5,4 @@ exports/*.json
 .vscode/
 .idea/
 *.o
-*.user
+*.userphotos/

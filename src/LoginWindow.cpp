@@ -3,13 +3,20 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QVBoxLayout>
+
+static bool isValidPersonName(const QString& name) {
+    QRegularExpression rx("^[А-ЯЁA-Z][а-яёa-z]+(-[А-ЯЁA-Z][а-яёa-z]+)?(\\s+[А-ЯЁA-Z][а-яёa-z]+(-[А-ЯЁA-Z][а-яёa-z]+)?){1,3}$");
+    return rx.match(name.trimmed()).hasMatch();
+}
 
 // Окно авторизации
 LoginWindow::LoginWindow(Database& dbRef, QWidget* parent)
     : QDialog(parent), db(dbRef) {
     setWindowTitle("ПО «СКУД-Учёт»: Авторизация");
-    setMinimumWidth(420);
+    setMinimumWidth(440);
 
     QVBoxLayout* rootLayout = new QVBoxLayout(this);
     QLabel* titleLabel = new QLabel("<b>ПО «СКУД-Учёт»: Система контроля и управления доступом</b>", this);
@@ -23,7 +30,9 @@ LoginWindow::LoginWindow(Database& dbRef, QWidget* parent)
     QWidget* loginPage = new QWidget(this);
     QFormLayout* loginForm = new QFormLayout(loginPage);
     loginEdit = new QLineEdit(this);
+    loginEdit->setPlaceholderText("Введите логин...");
     passEdit = new QLineEdit(this);
+    passEdit->setPlaceholderText("Введите пароль...");
     passEdit->setEchoMode(QLineEdit::Password); // Скрытие пароля
 
     loginForm->addRow("Логин администратора:", loginEdit);
@@ -45,12 +54,26 @@ LoginWindow::LoginWindow(Database& dbRef, QWidget* parent)
     // Страница регистрации
     QWidget* regPage = new QWidget(this);
     QFormLayout* regForm = new QFormLayout(regPage);
-    regForm->addRow(new QLabel("Первичная настройка: зарегистрируйте администратора", this));
+    regForm->addRow(new QLabel("Регистрация новой учётной записи", this));
 
     regNameEdit = new QLineEdit(this);
+    regNameEdit->setPlaceholderText("Например: Иванов Иван Иванович");
+    regNameEdit->setValidator(new QRegularExpressionValidator(QRegularExpression("^[А-Яа-яЁёA-Za-z\\s-]+$"), this));
+
     regDeptEdit = new QLineEdit("Отдел ИБ", this);
+    regDeptEdit->setValidator(new QRegularExpressionValidator(QRegularExpression("^[А-Яа-яЁёA-Za-z0-9\\s.,№-]+$"), this));
+
     regPosEdit = new QLineEdit("Администратор СКУД", this);
+    regPosEdit->setValidator(new QRegularExpressionValidator(QRegularExpression("^[А-Яа-яЁёA-Za-z0-9\\s.,№-]+$"), this));
+
+    regRoleCombo = new QComboBox(this);
+    regRoleCombo->addItem("Администратор ИБ", "admin");
+    regRoleCombo->addItem("Дежурный оператор", "operator");
+
     regLoginEdit = new QLineEdit(this);
+    regLoginEdit->setPlaceholderText("Латиница и цифры (от 3 символов)");
+    regLoginEdit->setValidator(new QRegularExpressionValidator(QRegularExpression("^[A-Za-z0-9_-]{1,32}$"), this));
+
     regPassEdit = new QLineEdit(this);
     regPassEdit->setEchoMode(QLineEdit::Password);
     regPassConfirmEdit = new QLineEdit(this);
@@ -59,6 +82,7 @@ LoginWindow::LoginWindow(Database& dbRef, QWidget* parent)
     regForm->addRow("ФИО сотрудника:", regNameEdit);
     regForm->addRow("Отдел:", regDeptEdit);
     regForm->addRow("Должность:", regPosEdit);
+    regForm->addRow("Роль в системе:", regRoleCombo);
     regForm->addRow("Логин:", regLoginEdit);
     regForm->addRow("Пароль (мин. 4 симв.):", regPassEdit);
     regForm->addRow("Повторите пароль:", regPassConfirmEdit);
@@ -103,6 +127,7 @@ void LoginWindow::handleLogin() {
     // Проверка логина и пароля через БД
     if (db.checkLogin(login.toStdString(), pass.toStdString())) {
         lastLogin = login;
+        lastRole = QString::fromStdString(db.getUserRole(login.toStdString()));
         accept();
     } else {
         passEdit->clear();
@@ -124,12 +149,27 @@ void LoginWindow::handleRegister() {
     QString name = regNameEdit->text().trimmed();
     QString dept = regDeptEdit->text().trimmed();
     QString pos = regPosEdit->text().trimmed();
+    QString role = regRoleCombo->currentData().toString();
     QString login = regLoginEdit->text().trimmed();
     QString pass = regPassEdit->text();
     QString confirmPass = regPassConfirmEdit->text();
 
     if (name.isEmpty() || dept.isEmpty() || pos.isEmpty() || login.isEmpty()) {
         QMessageBox::warning(this, "Ошибка ввода", "Заполните все поля.");
+        return;
+    }
+    if (!isValidPersonName(name)) {
+        QMessageBox::warning(this, "Ошибка в ФИО",
+            "Введите корректные Фамилию и Имя (минимум 2 слова с заглавной буквы, только буквы и дефис).\nПример: Иванов Иван Иванович");
+        regNameEdit->setFocus();
+        return;
+    }
+    if (dept.size() < 2 || pos.size() < 2) {
+        QMessageBox::warning(this, "Ошибка ввода", "Название отдела и должности должно содержать минимум 2 символа.");
+        return;
+    }
+    if (login.size() < 3) {
+        QMessageBox::warning(this, "Ошибка ввода", "Логин должен содержать минимум 3 символа (латиница, цифры, _ или -).");
         return;
     }
     if (pass.size() < 4) {
@@ -144,9 +184,10 @@ void LoginWindow::handleRegister() {
 
     // Регистрация через БД
     if (db.registerAdmin(name.toStdString(), dept.toStdString(), pos.toStdString(),
-                         login.toStdString(), pass.toStdString())) {
+                         login.toStdString(), pass.toStdString(), role.toStdString())) {
         lastLogin = login;
-        QMessageBox::information(this, "Готово", "Администратор успешно зарегистрирован.");
+        lastRole = role;
+        QMessageBox::information(this, "Готово", "Пользователь успешно зарегистрирован.");
         accept();
     } else {
         QString err = QString::fromStdString(db.getLastError());

@@ -50,6 +50,22 @@ static string buildConnectionString() {
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
+    app.setStyleSheet(
+        "QWidget { font-family: 'Segoe UI', 'DejaVu Sans', sans-serif; font-size: 13px; color: #1e293b; }"
+        "QMainWindow, QDialog { background-color: #f1f5f9; }"
+        "QTabWidget::pane { border: 1px solid #cbd5e1; background: #ffffff; border-radius: 6px; }"
+        "QTabBar::tab { background: #e2e8f0; color: #334155; border: 1px solid #cbd5e1; border-bottom: none; padding: 8px 10px; margin-right: 4px; border-top-left-radius: 6px; border-top-right-radius: 6px; font-weight: bold; font-size: 12px; }"
+        "QTabBar::tab:selected { background: #005A32; color: #ffffff; }"
+        "QGroupBox { font-weight: bold; border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 10px; padding-top: 14px; background: #ffffff; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; color: #005A32; }"
+        "QLineEdit, QComboBox, QSpinBox, QDateEdit, QTimeEdit { padding: 6px 8px; border: 1px solid #94a3b8; border-radius: 4px; background: #ffffff; }"
+        "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus, QTimeEdit:focus { border: 2px solid #005A32; }"
+        "QPushButton { background-color: #005A32; color: #ffffff; border: none; border-radius: 5px; padding: 7px 14px; font-weight: bold; }"
+        "QPushButton:hover { background-color: #007a44; }"
+        "QPushButton:disabled { background-color: #94a3b8; color: #e2e8f0; }"
+        "QTableWidget { border: 1px solid #cbd5e1; gridline-color: #e2e8f0; selection-background-color: #dcfce7; selection-color: #0f172a; }"
+        "QHeaderView::section { background-color: #f8fafc; color: #0f172a; font-weight: bold; padding: 6px; border: none; border-bottom: 2px solid #cbd5e1; }"
+    );
 
     loadEnvFile(".env");
     loadEnvFile("../.env");
@@ -92,6 +108,7 @@ int main(int argc, char* argv[]) {
         // Главное окно
         MainWindow mainWin(*dbPtr);
         mainWin.setUser(currentUser); 
+        mainWin.setUserRole(loginWin.getLoggedInUserRole());
         mainWin.show();
         
         // События главного окна
